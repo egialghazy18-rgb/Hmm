@@ -1,0 +1,44 @@
+name: Render Full
+on: workflow_dispatch
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    defaults:
+      run: { working-directory: mary-full }
+    env:
+      VIDEO: 02_mary
+      REMOTION_LOOK: full
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx remotion browser ensure
+      - run: |
+          TOTAL=4888; N=20; K=${{ matrix.part }}
+          A=$((TOTAL*K/N)); B=$((TOTAL*(K+1)/N-1))
+          npx remotion render src/index.ts Video part$(printf %02d $K).mp4 --frames=$A-$B --gl=swangle --muted --crf=17 --timeout=180000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ matrix.part }}
+          path: mary-full/part*.mp4
+  assemble:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: full-*, merge-multiple: true, path: mary-full }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - working-directory: mary-full
+        run: |
+          for f in part*.mp4; do echo "file '$f'"; done > list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -i public/voice.mp3 -map 0:v -map 1:a -c:v copy -af loudnorm=I=-14:TP=-1.5 -ar 48000 -c:a aac -b:a 192k final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mary-full-final
+          path: mary-full/final.mp4
